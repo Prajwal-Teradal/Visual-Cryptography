@@ -44,23 +44,34 @@ def normxcorr2D(image, template):
     return np.mean(nxcorr)
 
 def encrypt(input_image, share_size):
-    """Encrypt an image into multiple shares using XOR operation"""
-    image = np.asarray(input_image)
-    (row, column, depth) = image.shape
-    shares = np.random.randint(0, 256, size=(row, column, depth, share_size))
-    shares[:,:,:,-1] = image.copy()
-    for i in range(share_size-1):
-        shares[:,:,:,-1] = shares[:,:,:,-1] ^ shares[:,:,:,i]
+    image = np.asarray(input_image, dtype=np.uint8)
+    (row, col, depth) = image.shape
+
+    # Step 1: generate random matrices B1 to B(n-1)
+    B = [np.random.randint(0, 256, (row, col, depth), dtype=np.uint8)
+         for _ in range(share_size - 1)]
+
+    shares = []
+
+    # Step 2: construct shares (chain logic)
+    shares.append(B[0])  # S1 = B1
+
+    for i in range(1, share_size - 1):
+        shares.append(np.bitwise_xor(B[i-1], B[i]))  # Si = B(i-1) ^ Bi
+
+    # Last share
+    shares.append(np.bitwise_xor(B[-1], image))  # Sn = B(n-1) ^ Image
+
+    # Convert list to numpy array (same format as before)
+    shares = np.stack(shares, axis=-1)
 
     return shares, image
 
 def decrypt(shares):
-    """Decrypt shares back to original image"""
-    (row, column, depth, share_size) = shares.shape
-    shares_image = shares.copy()
-    for i in range(share_size-1):
-        shares_image[:,:,:,-1] = shares_image[:,:,:,-1] ^ shares_image[:,:,:,i]
+    result = shares[:, :, :, 0].copy()
 
-    final_output = shares_image[:,:,:,share_size-1]
-    output_image = Image.fromarray(final_output.astype(np.uint8))
-    return output_image, final_output
+    for i in range(1, shares.shape[3]):
+        result = np.bitwise_xor(result, shares[:, :, :, i])
+
+    output_image = Image.fromarray(result.astype(np.uint8))
+    return output_image, result

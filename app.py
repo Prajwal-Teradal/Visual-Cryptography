@@ -113,8 +113,9 @@ def decrypt_image():
     except ValueError:
         return jsonify({'error': 'Invalid num_shares parameter'}), 400
 
+    # ❗ IMPORTANT: enforce exact number of shares
     if len(files) != num_shares:
-        return jsonify({'error': f'Expected {num_shares} share files, got {len(files)}'}), 400
+        return jsonify({'error': f'You must upload exactly {num_shares} shares'}), 400
 
     # Load all share images
     share_images = []
@@ -126,20 +127,24 @@ def decrypt_image():
         share_path = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(share_path)
 
-        share_img = Image.open(share_path)
-        share_images.append(np.asarray(share_img))
+        share_img = Image.open(share_path).convert("RGB")
+        share_images.append(np.asarray(share_img, dtype=np.uint8).copy())
 
-        # Clean up
         os.remove(share_path)
 
     # Stack shares
     shares = np.stack(share_images, axis=-1)
 
-    # Decrypt
-    output_image, output_matrix = decrypt(shares)
+    # ❗ CRITICAL FIX: block partial decryption
+    if shares.shape[3] != num_shares:
+        return jsonify({'error': 'All shares are required for correct decryption'}), 400
 
-    # Calculate metrics (assuming we have the original, but we don't, so maybe skip or return without)
-    # For decrypt, we don't have the original to compare, so just return the reconstructed
+    # ❗ SAFE DECRYPT (no internal mutation issues)
+    result = shares[:, :, :, 0].copy()
+    for i in range(1, num_shares):
+        result = np.bitwise_xor(result, shares[:, :, :, i])
+
+    output_image = Image.fromarray(result.astype(np.uint8))
 
     # Save output
     output_filename = 'Output_XOR.png'
